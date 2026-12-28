@@ -29,7 +29,8 @@ RUN gcc -O2 -Wall -Werror -o /out-svngo-authz /src/svngo-authz.c \
 FROM alpine:${ALPINE_VERSION}
 ARG UID=1000
 ARG GID=1000
-RUN apk add --no-cache apache2 apache2-proxy apache2-ssl apache2-webdav mod_dav_svn subversion \
+RUN apk upgrade --no-cache \
+ && apk add --no-cache apache2 apache2-proxy apache2-ssl apache2-webdav mod_dav_svn subversion \
       tini tzdata ca-certificates \
  && rm -rf /etc/apache2/conf.d/* /var/www/localhost \
  && addgroup -g ${GID} -S svngo \
