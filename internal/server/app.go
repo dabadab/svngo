@@ -42,13 +42,15 @@ type App struct {
 	syncMu sync.Mutex // serializes DB + auth file changes and repo structure changes
 	policy atomic.Pointer[authz.Policy]
 
-	limiter  *loginLimiter
-	svnGuard *apache.Guard
-	allow    allowState
-	appLogs  *logring.Ring
-	apLogs   *logring.Ring
-	tmpl     *templates
-	i18n     *i18n.Registry
+	limiter *loginLimiter
+	// see checkCredentials
+	dummyUserHash string
+	svnGuard      *apache.Guard
+	allow         allowState
+	appLogs       *logring.Ring
+	apLogs        *logring.Ring
+	tmpl          *templates
+	i18n          *i18n.Registry
 
 	ctx    context.Context
 	jobSem chan struct{}
@@ -91,6 +93,11 @@ func New(ctx context.Context, cfg *config.Config, logs *logring.Ring) (*App, err
 		appLogs: logs, apLogs: logring.New(1000), tmpl: tm, i18n: reg,
 		ctx: ctx, jobSem: make(chan struct{}, 2), sizing: map[string]bool{}, started: time.Now(),
 	}
+	if a.dummyUserHash, err = passwd.Hash(randomToken(), cfg.BcryptCost); err != nil {
+		db.Close()
+		return nil, err
+	}
+	dummyAdminHash() // compute now, not during the first login
 	a.svnGuard, err = apache.NewGuard(cfg.RunDir, a.svnBlockLimits, func(ip string, fails int) {
 		store.Audit(context.Background(), a.db, "system", "svn.block", fmt.Sprintf("%s (%d failures)", ip, fails))
 	})
@@ -225,7 +232,7 @@ func (a *App) ensureAdmin(ctx context.Context) error {
 	if err := validate.Password(pw); err != nil {
 		return fmt.Errorf("ADMIN_PASSWORD: %w", err)
 	}
-	hash, err := passwd.Hash(pw, 12)
+	hash, err := passwd.Hash(pw, passwd.AdminCost)
 	if err != nil {
 		return err
 	}

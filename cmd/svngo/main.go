@@ -115,7 +115,7 @@ func adminPasswd(args []string) error {
 		return err
 	}
 	defer db.Close()
-	hash, err := passwd.Hash(pw, 12)
+	hash, err := passwd.Hash(pw, passwd.AdminCost)
 	if err != nil {
 		return err
 	}

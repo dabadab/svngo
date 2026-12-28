@@ -15,6 +15,9 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+// AdminCost is the bcrypt cost of web admin passwords.
+const AdminCost = 12
+
 // Hash returns an Apache htpasswd compatible bcrypt hash ($2y$).
 func Hash(pw string, cost int) (string, error) {
 	h, err := bcrypt.GenerateFromPassword([]byte(pw), cost)

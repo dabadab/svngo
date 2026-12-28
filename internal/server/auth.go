@@ -312,8 +312,12 @@ func (a *App) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 		D: map[string]any{"Next": safeNext(r.URL.Query().Get("next")), "CSRF": a.loginCSRFToken(w, r)}})
 }
 
-// dummyHash equalizes timing for unknown users.
-var dummyHash, _ = passwd.Hash("svngo-dummy-password", 10)
+// Dummy hashes are verified in place of accounts that do not exist, so the
+// response time does not tell which user names do. Their result is ignored.
+var dummyAdminHash = sync.OnceValue(func() string {
+	h, _ := passwd.Hash(randomToken(), passwd.AdminCost)
+	return h
+})
 
 func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
@@ -396,6 +400,8 @@ func (a *App) setLangCookie(w http.ResponseWriter, r *http.Request, lang string)
 
 // checkCredentials tries web admins first, then SVN users. Legacy APR1 hashes
 // of SVN users are transparently upgraded to bcrypt on successful login.
+// Every failed login costs one admin and one SVN user hash, whichever of the
+// accounts exist.
 func (a *App) checkCredentials(ctx context.Context, user, pw string) (string, int64, bool) {
 	var id int64
 	var hash string
@@ -403,16 +409,22 @@ func (a *App) checkCredentials(ctx context.Context, user, pw string) (string, in
 		if passwd.Verify(hash, pw) {
 			return "admin", id, true
 		}
+	} else {
+		passwd.Verify(dummyAdminHash(), pw)
 	}
 	err := a.db.QueryRowContext(ctx, "SELECT id, password_hash FROM users WHERE username=? AND enabled=1", user).Scan(&id, &hash)
 	if err != nil {
-		passwd.Verify(dummyHash, pw)
+		passwd.Verify(a.dummyUserHash, pw)
 		return "", 0, false
+	}
+	legacy := passwd.HashType(hash) == "apr1"
+	if legacy {
+		passwd.Verify(a.dummyUserHash, pw) // APR1 is much faster than bcrypt
 	}
 	if !passwd.Verify(hash, pw) {
 		return "", 0, false
 	}
-	if passwd.HashType(hash) == "apr1" {
+	if legacy {
 		if nh, err := passwd.Hash(pw, a.cfg.BcryptCost); err == nil {
 			err = a.mutate(ctx, user, "user.rehash", user+" APR1 -> bcrypt", func(tx *sql.Tx) error {
 				_, err := tx.ExecContext(ctx, "UPDATE users SET password_hash=?, updated_at=? WHERE id=? AND password_hash=?", nh, store.Now(), id, hash)
@@ -491,7 +503,7 @@ func (a *App) handleAccountPassword(w http.ResponseWriter, r *http.Request, s *S
 			return i18n.E("err.current_password")
 		}
 		if s.IsAdmin() {
-			nh, err := passwd.Hash(pw, 12)
+			nh, err := passwd.Hash(pw, passwd.AdminCost)
 			if err != nil {
 				return err
 			}

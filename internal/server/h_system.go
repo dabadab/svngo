@@ -224,7 +224,7 @@ func (a *App) handleAdminCreate(w http.ResponseWriter, r *http.Request, s *Sessi
 		if err := validate.Password(pw); err != nil {
 			return err
 		}
-		hash, err := passwd.Hash(pw, 12)
+		hash, err := passwd.Hash(pw, passwd.AdminCost)
 		if err != nil {
 			return err
 		}
