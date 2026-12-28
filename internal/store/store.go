@@ -181,10 +181,27 @@ func Audit(ctx context.Context, q DBTX, actor, action, detail string) error {
 	if err != nil {
 		return err
 	}
-	// keep the audit table bounded without a background job
-	_, err = q.ExecContext(ctx, `DELETE FROM audit WHERE id <= (SELECT MAX(id) FROM audit) - 20000`)
+	// Keep the audit table bounded without a background job. Entries anyone
+	// with an account (or many IPs) can produce at will have their own quota,
+	// so they cannot push out the record of administrative changes.
+	class, keep := "NOT "+auditRoutine, auditKeep
+	if action == "login.user" || action == "svn.block" || (action == "user.passwd" && actor == detail) {
+		class, keep = auditRoutine, auditKeepRoutine
+	}
+	_, err = q.ExecContext(ctx, `DELETE FROM audit WHERE `+class+` AND id <=
+		(SELECT id FROM audit WHERE `+class+` ORDER BY id DESC LIMIT 1 OFFSET ?)`, keep)
 	return err
 }
+
+// Number of audit entries kept: routine ones and all others.
+const (
+	auditKeep        = 20000
+	auditKeepRoutine = 5000
+)
+
+// auditRoutine matches entries users can create without an administrator:
+// SVN user logins, own password changes and SVN login blocks.
+const auditRoutine = `(action IN ('login.user','svn.block') OR (action='user.passwd' AND actor=detail))`
 
 // Settings editable from the web UI.
 var SettingDefaults = map[string]string{
