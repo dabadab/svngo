@@ -209,24 +209,23 @@ func newLoginLimiter() *loginLimiter { return &loginLimiter{m: map[string]*attem
 
 const limitWindow = 15 * time.Minute
 
-func (l *loginLimiter) blocked(keys ...string) time.Duration {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	var wait time.Duration
-	for _, k := range keys {
-		if at := l.m[k]; at != nil {
-			if d := time.Until(at.blockedUntil); d > wait {
-				wait = d
-			}
-		}
-	}
-	return wait
-}
-
-func (l *loginLimiter) fail(max int, keys ...string) {
+// attempt registers a login attempt for keys before the password is checked,
+// so parallel requests cannot all pass before the first failure is counted.
+// It returns the remaining block time (nothing is counted then) or 0 when the
+// attempt may proceed. A successful login clears the count with reset.
+func (l *loginLimiter) attempt(limit int, keys ...string) time.Duration {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	t := time.Now()
+	var wait time.Duration
+	for _, k := range keys {
+		if at := l.m[k]; at != nil {
+			wait = max(wait, at.blockedUntil.Sub(t))
+		}
+	}
+	if wait > 0 {
+		return wait
+	}
 	if len(l.m) > 10000 {
 		for k, at := range l.m {
 			if t.Sub(at.first) > limitWindow && t.After(at.blockedUntil) {
@@ -241,10 +240,11 @@ func (l *loginLimiter) fail(max int, keys ...string) {
 			l.m[k] = at
 		}
 		at.count++
-		if at.count >= max {
+		if at.count >= limit {
 			at.blockedUntil = t.Add(limitWindow)
 		}
 	}
+	return 0
 }
 
 func (l *loginLimiter) reset(keys ...string) {
@@ -336,19 +336,17 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	ip := clientIP(r)
 	keys := []string{"ip:" + ip, "user:" + strings.ToLower(validate.Clip(user, 64))}
-	if wait := a.limiter.blocked(keys...); wait > 0 {
+	if wait := a.limiter.attempt(store.SettingInt(ctx, a.db, "login_attempts", 3, 100), keys...); wait > 0 {
 		fail(http.StatusTooManyRequests, i18n.M("login.err.too_many", int(wait.Minutes())+1))
 		return
 	}
 	if validate.Username(user) != nil || pw == "" || len(pw) > 72 {
-		a.limiter.fail(store.SettingInt(ctx, a.db, "login_attempts", 3, 100), keys...)
 		fail(http.StatusUnauthorized, i18n.M("login.err.invalid"))
 		return
 	}
 
 	kind, id, ok := a.checkCredentials(ctx, user, pw)
 	if !ok {
-		a.limiter.fail(store.SettingInt(ctx, a.db, "login_attempts", 3, 100), keys...)
 		slog.Warn("login failed", "user", user, "ip", ip)
 		fail(http.StatusUnauthorized, i18n.M("login.err.invalid"))
 		return
