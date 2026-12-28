@@ -78,3 +78,32 @@ func TestLoginTimingDoesNotRevealUsers(t *testing.T) {
 	}
 	t.Log(fastest)
 }
+
+// Failed logins from elsewhere must not lock an administrator out of an
+// address they normally use, while the account stays protected everywhere else.
+func TestLoginLockoutFromOtherAddress(t *testing.T) {
+	requireSVN(t)
+	e := startEnv(t, testConfig(t, t.TempDir()))
+	const home, attacker, other = "198.51.100.1", "203.0.113.66", "203.0.113.67"
+	if st := e.clientFrom(home).login("admin", "Admin-Pass-1"); st != http.StatusSeeOther {
+		t.Fatalf("first login: %d", st)
+	}
+	for range 10 {
+		e.clientFrom(attacker).login("admin", "guess")
+	}
+	if st := e.clientFrom(other).login("admin", "guess"); st != http.StatusTooManyRequests {
+		t.Errorf("guessing continues from another address: %d", st)
+	}
+	if st := e.clientFrom(home).login("admin", "Admin-Pass-1"); st != http.StatusSeeOther {
+		t.Errorf("administrator locked out at the usual address: %d", st)
+	}
+	if st := e.clientFrom(other).login("admin", "guess"); st != http.StatusTooManyRequests {
+		t.Errorf("a login at the usual address lifted the block: %d", st)
+	}
+	for range 10 {
+		e.clientFrom(home).login("admin", "guess")
+	}
+	if st := e.clientFrom(home).login("admin", "Admin-Pass-1"); st != http.StatusTooManyRequests {
+		t.Errorf("the per IP limit must still apply to known addresses: %d", st)
+	}
+}

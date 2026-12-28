@@ -339,7 +339,10 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ip := clientIP(r)
-	keys := []string{"ip:" + ip, "user:" + strings.ToLower(validate.Clip(user, 64))}
+	keys := []string{"ip:" + ip}
+	if !a.knownLogin(ctx, user, ip) {
+		keys = append(keys, "user:"+strings.ToLower(validate.Clip(user, 64)))
+	}
 	if wait := a.limiter.attempt(store.SettingInt(ctx, a.db, "login_attempts", 3, 100), keys...); wait > 0 {
 		fail(http.StatusTooManyRequests, i18n.M("login.err.too_many", int(wait.Minutes())+1))
 		return
@@ -396,6 +399,16 @@ func (a *App) setLangCookie(w http.ResponseWriter, r *http.Request, lang string)
 		ck.MaxAge = -1
 	}
 	http.SetCookie(w, ck)
+}
+
+// knownLogin reports whether user signed in from ip within the last 30 days.
+// Such addresses are limited per IP only: otherwise anyone could keep an
+// administrator out by failing logins for that name from elsewhere.
+func (a *App) knownLogin(ctx context.Context, user, ip string) bool {
+	var n int
+	err := a.db.QueryRowContext(ctx, `SELECT 1 FROM audit WHERE actor=? AND action IN ('login.admin','login.user')
+		AND detail=? AND at>? LIMIT 1`, user, ip, store.Now()-30*24*3600).Scan(&n)
+	return err == nil
 }
 
 // checkCredentials tries web admins first, then SVN users. Legacy APR1 hashes

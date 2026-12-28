@@ -724,7 +724,7 @@ Repositories are served at `/svn/<repository>` by default. An **SVN location** a
   - Signing out fully reloads the page so no token of the previous session remains.
 - **Sessions**: cookies are HttpOnly and SameSite, and Secure over HTTPS. Only the SHA-256 hash of the token is stored in the DB. Changing a password revokes that user's sessions.
 - **Passwords**: stored only as bcrypt, never in plain text. Passwords and credentials are never logged.
-- **Login limits**: web sign-in failures are limited per IP and per account over 15 minutes (10 by default, configurable).
+- **Login limits**: web sign-in failures are limited per IP and per account over 15 minutes (10 by default, configurable). The per-account limit does not apply to an IP from which that account signed in within the last 30 days, so others cannot lock a user out by failing logins on purpose.
 - **SVN brute-force blocking**: an IP with 20 failed SVN (HTTP Basic) logins within 15 minutes is blocked for 15 minutes (count and duration are configurable in system settings; 0 disables it).
   - Apache answers blocked clients with 429 **before authentication**, so no more passwords can be tried while blocked.
   - It applies immediately without restarting Apache, and the block list can be viewed and cleared in system settings.
