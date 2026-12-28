@@ -70,15 +70,19 @@ func TestSVNGuardBlocksAndExpires(t *testing.T) {
 		t.Fatal("double unblock reported success")
 	}
 
-	// expiry via Prune
-	window = 20 * time.Millisecond
+	// expiry via Prune; the block is aged by hand because a short window can
+	// run out while the map is still being written to a slow disk
 	for i := 0; i < 3; i++ {
 		g.Fail("198.51.100.9")
 	}
 	if len(g.List()) != 1 {
 		t.Fatal("not blocked")
 	}
-	time.Sleep(40 * time.Millisecond)
+	g.mu.Lock()
+	b := g.blocked["198.51.100.9"]
+	b.Until = time.Now().Add(-time.Second)
+	g.blocked["198.51.100.9"] = b
+	g.mu.Unlock()
 	if err := g.Prune(); err != nil {
 		t.Fatal(err)
 	}
