@@ -296,26 +296,38 @@ func (s *Tools) Info(ctx context.Context, dir string, rev int64) (RevInfo, error
 }
 
 type Change struct {
-	Action string // A, D, U, _U, UU
-	Path   string
-	IsDir  bool
+	Action   string // A, D, U, _U, UU
+	Path     string
+	IsDir    bool
+	CopyFrom string // source path when the node was copied, else ""
 }
 
 func (s *Tools) Changed(ctx context.Context, dir string, rev int64) ([]Change, error) {
-	out, err := s.output(ctx, 60*time.Second, 32<<20, s.Look, "changed", "-r", strconv.FormatInt(rev, 10), dir)
+	out, err := s.output(ctx, 60*time.Second, 32<<20, s.Look, "changed", "--copy-info", "-r", strconv.FormatInt(rev, 10), dir)
 	if err != nil {
 		return nil, err
 	}
+	return parseChanged(string(out)), nil
+}
+
+// parseChanged parses `svnlook changed --copy-info`: "A + path" lines, each
+// copy followed by "    (from source:rREV)".
+func parseChanged(out string) []Change {
 	var res []Change
-	for _, line := range strings.Split(string(out), "\n") {
+	for _, line := range strings.Split(out, "\n") {
 		if len(line) < 5 {
 			continue
 		}
+		if src, ok := strings.CutPrefix(line, "    (from "); ok {
+			if i := strings.LastIndex(src, ":r"); i >= 0 && len(res) > 0 {
+				res[len(res)-1].CopyFrom = "/" + strings.Trim(src[:i], "/")
+			}
+			continue
+		}
 		p := line[4:]
-		ch := Change{Action: strings.TrimSpace(line[:3]), Path: "/" + strings.TrimSuffix(p, "/"), IsDir: strings.HasSuffix(p, "/")}
-		res = append(res, ch)
+		res = append(res, Change{Action: strings.TrimSpace(line[:2]), Path: "/" + strings.TrimSuffix(p, "/"), IsDir: strings.HasSuffix(p, "/")})
 	}
-	return res, nil
+	return res
 }
 
 type LogPath struct {
@@ -478,7 +490,7 @@ func (s *Tools) DiffLines(ctx context.Context, dir string, rev int64, fn func(li
 
 // DiffSectionPath returns the repository path if line starts a new file section.
 func DiffSectionPath(line string) (string, bool) {
-	for _, p := range []string{"Modified: ", "Added: ", "Deleted: ", "Copied: ", "Property changes on: "} {
+	for _, p := range []string{"Modified: ", "Added: ", "Deleted: ", "Copied: ", "Index: ", "Property changes on: "} {
 		if strings.HasPrefix(line, p) {
 			path := strings.TrimPrefix(line, p)
 			if i := strings.Index(path, " (from rev "); i > 0 && p == "Copied: " {

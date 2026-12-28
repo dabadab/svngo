@@ -145,6 +145,7 @@
   "commit.files_at_rev": "이 리비전의 파일",
   "commit.hidden_message": "(접근할 수 없는 경로가 포함되어 메시지를 숨김)",
   "commit.hidden_paths": "접근할 수 없는 경로가 포함되어 있어 커밋 메시지와 일부 변경 내역을 숨겼습니다.",
+  "commit.hidden_source": "(접근할 수 없는 경로에서 복사된 파일이라 diff 를 숨김)",
   "commit.message": "메시지",
   "commit.no_author": "(없음)",
   "commit.no_changes": "변경된 경로가 없습니다.",

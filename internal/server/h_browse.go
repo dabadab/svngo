@@ -180,7 +180,8 @@ func (a *App) handleRaw(w http.ResponseWriter, r *http.Request, s *Session) {
 
 // filterLog applies path based read access to log entries for SVN users:
 // entries with no readable path are dropped, partially readable entries keep
-// only readable paths and hide the message (like Subversion itself).
+// only readable paths and hide the message (like Subversion itself). A copy
+// from an unreadable source counts as partially readable.
 func (a *App) filterLog(s *Session, repo string, entries []svn.LogEntry) []svn.LogEntry {
 	if s.IsAdmin() {
 		return entries
@@ -189,15 +190,20 @@ func (a *App) filterLog(s *Session, repo string, entries []svn.LogEntry) []svn.L
 	out := entries[:0]
 	for _, e := range entries {
 		var keep []svn.LogPath
+		hiddenSource := false
 		for _, p := range e.Paths {
 			if pol.CanRead(repo, p.Path, s.Username) {
+				if p.CopyFrom != "" && !pol.CanRead(repo, p.CopyFrom, s.Username) {
+					p.CopyFrom, p.CopyRev = "", ""
+					hiddenSource = true
+				}
 				keep = append(keep, p)
 			}
 		}
 		if len(keep) == 0 && len(e.Paths) > 0 {
 			continue
 		}
-		if len(keep) < len(e.Paths) {
+		if len(keep) < len(e.Paths) || hiddenSource {
 			e.Hidden, e.Msg = true, ""
 		}
 		e.Paths = keep
@@ -256,6 +262,7 @@ type DiffFile struct {
 	Header    string
 	Lines     []DiffLine
 	Truncated bool
+	Hidden    bool // copied from a path the user cannot read
 }
 
 type DiffLine struct {
@@ -296,6 +303,38 @@ func (d *diffParser) flush() {
 		d.hasPend = false
 		d.onLine(d.pending)
 	}
+}
+
+// copySources maps copied paths of a revision to their source paths.
+func copySources(changes []svn.Change) map[string]string {
+	m := map[string]string{}
+	for _, c := range changes {
+		if c.CopyFrom != "" {
+			m[c.Path] = c.CopyFrom
+		}
+	}
+	return m
+}
+
+// sourceReadable reports whether the user may read what path is compared with
+// in a diff. Subversion diffs a copy, and everything changed or deleted below
+// a copied directory, against the copy source, so removed and context lines
+// show the source's content.
+func sourceReadable(copies map[string]string, path string, readable func(string) bool) bool {
+	for cur := path; cur != "/"; cur = repopath.Parent(cur) {
+		if src, ok := copies[cur]; ok {
+			return readable(strings.TrimSuffix(src, "/") + path[len(cur):])
+		}
+	}
+	return true
+}
+
+// hiddenHeader is the section header without the unreadable source path.
+func hiddenHeader(header, path string) string {
+	if strings.HasPrefix(header, "Copied: ") {
+		return "Added: " + strings.TrimPrefix(path, "/")
+	}
+	return header
 }
 
 func diffClass(l string) string {
@@ -355,6 +394,10 @@ func (a *App) handleCommit(w http.ResponseWriter, r *http.Request, s *Session) {
 		return
 	}
 	hidden := len(visible) < len(changes)
+	copies := copySources(changes)
+	for _, src := range copies {
+		hidden = hidden || !readable(src)
+	}
 	if hidden {
 		info.Msg = ""
 	}
@@ -366,6 +409,10 @@ func (a *App) handleCommit(w http.ResponseWriter, r *http.Request, s *Session) {
 		onHeader: func(header, path string) {
 			cur = nil
 			if !readable(path) || len(files) >= maxDiffFiles {
+				return
+			}
+			if !sourceReadable(copies, path, readable) {
+				files = append(files, &DiffFile{Path: path, Header: hiddenHeader(header, path), Hidden: true})
 				return
 			}
 			cur = &DiffFile{Path: path, Header: header}
@@ -446,9 +493,14 @@ func (a *App) handleRawDiff(w http.ResponseWriter, r *http.Request, s *Session) 
 	bw := bufio.NewWriterSize(w, 64<<10)
 	defer bw.Flush()
 	show := false
+	copies := copySources(changes)
 	dp := &diffParser{
 		onHeader: func(header, path string) {
 			show = readable(path)
+			if show && !sourceReadable(copies, path, readable) {
+				show = false
+				bw.WriteString(hiddenHeader(header, path) + "\n" + a.loc(r).T("commit.hidden_source") + "\n\n")
+			}
 			if show {
 				bw.WriteString(header + "\n")
 			}

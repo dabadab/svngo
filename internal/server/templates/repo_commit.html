@@ -39,7 +39,7 @@
   {{range .D.Files}}
   <div class="diff-file">
     <div class="diff-head">{{.Header}}</div>
-    <div class="code"><table>{{range .Lines}}<tr class="{{.Class}}"><td class="lc">{{.Text}}</td></tr>{{end}}</table></div>
+    {{if .Hidden}}<div class="muted small pad">{{t "commit.hidden_source"}}</div>{{else}}<div class="code"><table>{{range .Lines}}<tr class="{{.Class}}"><td class="lc">{{.Text}}</td></tr>{{end}}</table></div>{{end}}
     {{if .Truncated}}<div class="muted small pad">{{t "commit.file_diff_truncated"}}</div>{{end}}
   </div>
   {{else}}<p class="muted">{{t "commit.no_diff"}}</p>{{end}}

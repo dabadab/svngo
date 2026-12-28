@@ -145,6 +145,7 @@
   "commit.files_at_rev": "Files at this revision",
   "commit.hidden_message": "(message hidden because the commit includes paths you cannot access)",
   "commit.hidden_paths": "The commit message and some changes are hidden because the commit includes paths you cannot access.",
+  "commit.hidden_source": "(diff hidden because the file was copied from a path you cannot access)",
   "commit.message": "Message",
   "commit.no_author": "(none)",
   "commit.no_changes": "No changed paths.",
