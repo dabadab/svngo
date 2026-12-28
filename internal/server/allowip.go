@@ -44,10 +44,20 @@ type allowState struct {
 
 // settingList returns the parsed list stored under key, re-parsing only when
 // the stored text changes. A value that does not parse (edited outside SvnGo)
-// fails closed to loopback only.
+// fails closed to loopback only. When the database cannot be read the last
+// known list stays in effect (loopback only if there is none): an empty list
+// would mean "no restriction".
 func (a *App) settingList(ctx context.Context, key string, cache *atomic.Pointer[parsedList]) ipacl.List {
-	raw := store.Setting(ctx, a.db, key)
-	if p := cache.Load(); p != nil && p.raw == raw {
+	raw, err := store.ReadSetting(ctx, a.db, key)
+	p := cache.Load()
+	if err != nil {
+		if p != nil {
+			return p.list
+		}
+		slog.Error("reading an IP allow list failed; allowing loopback only", "setting", key, "err", err)
+		return ipacl.Loopback
+	}
+	if p != nil && p.raw == raw {
 		return p.list
 	}
 	l, err := ipacl.Parse(raw)
@@ -185,8 +195,14 @@ func (a *App) handleAllowIPSave(w http.ResponseWriter, r *http.Request, s *Sessi
 		if ip := clientIP(r); !ipAllowed(ipacl.Merge(a.cfg.AdminAllowEnv, admin), ip) {
 			return i18n.E("allowip.err.self_lockout", ip)
 		}
-		oldAdmin := store.Setting(ctx, a.db, settingAdminAllow)
-		oldSvn := store.Setting(ctx, a.db, settingSvnAllow)
+		oldAdmin, err := store.ReadSetting(ctx, a.db, settingAdminAllow)
+		if err != nil {
+			return err
+		}
+		oldSvn, err := store.ReadSetting(ctx, a.db, settingSvnAllow)
+		if err != nil {
+			return err
+		}
 		if err := a.setAllowSettings(ctx, admin.String(), svn.String()); err != nil {
 			return err
 		}

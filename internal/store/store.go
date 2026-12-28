@@ -4,6 +4,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
@@ -201,12 +202,25 @@ var SettingDefaults = map[string]string{
 	"svn_allow_ips":   "", // client IPs/CIDRs allowed to use /svn (one per line); empty = all
 }
 
+// Setting returns a setting or its default. Read errors also give the default;
+// use ReadSetting where that would be unsafe.
 func Setting(ctx context.Context, q DBTX, key string) string {
-	var v string
-	if err := q.QueryRowContext(ctx, "SELECT value FROM settings WHERE key=?", key).Scan(&v); err != nil {
+	v, err := ReadSetting(ctx, q, key)
+	if err != nil {
 		return SettingDefaults[key]
 	}
 	return v
+}
+
+// ReadSetting returns a setting, its default when it was never stored, or an
+// error when the database cannot be read.
+func ReadSetting(ctx context.Context, q DBTX, key string) (string, error) {
+	var v string
+	err := q.QueryRowContext(ctx, "SELECT value FROM settings WHERE key=?", key).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return SettingDefaults[key], nil
+	}
+	return v, err
 }
 
 func SettingInt(ctx context.Context, q DBTX, key string, min, max int) int {
