@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"svngo/internal/apache"
 	"svngo/internal/authz"
 	"svngo/internal/fsutil"
 	"svngo/internal/i18n"
@@ -55,10 +56,19 @@ func (a *App) mutate(ctx context.Context, actor, action, detail string, fn func(
 	if err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
-		if rerr := restore(); rerr != nil {
-			slog.Error("restoring auth files failed", "err", rerr)
+	undo := func() {
+		if err := errors.Join(restore(), a.writeRepoMap(context.WithoutCancel(ctx), a.db)); err != nil {
+			slog.Error("restoring auth files failed", "err", err)
 		}
+	}
+	if err := a.writeRepoMap(ctx, tx); err != nil {
+		tx.Rollback()
+		undo()
+		return i18n.Wrap(err, "sync.err.write_temp")
+	}
+	if err := tx.Commit(); err != nil {
+		tx.Rollback()
+		undo()
 		return i18n.Wrap(err, "sync.err.commit")
 	}
 	a.policy.Store(pol)
@@ -66,6 +76,27 @@ func (a *App) mutate(ctx context.Context, actor, action, detail string, fn func(
 		slog.Info("change applied", "actor", actor, "action", action, "detail", validate.Clip(detail, 200))
 	}
 	return nil
+}
+
+// writeRepoMap tells Apache which repositories stored in q it may serve.
+func (a *App) writeRepoMap(ctx context.Context, q store.DBTX) error {
+	rows, err := q.QueryContext(ctx, "SELECT location, name FROM repos")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var repos []string
+	for rows.Next() {
+		var loc, name string
+		if err := rows.Scan(&loc, &name); err != nil {
+			return err
+		}
+		repos = append(repos, locPrefix(loc)+"/"+name)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	return apache.WriteRepoMap(a.cfg.RunDir, repos)
 }
 
 // writeAuthFiles validates and atomically replaces both files. The returned

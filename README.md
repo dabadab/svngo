@@ -684,7 +684,7 @@ Repositories are served at `/svn/<repository>` by default. An **SVN location** a
 
 - **Repository names are unique across all locations.** Permissions (`authz`), the web UI (`/admin/repos/<name>`) and backups identify a repository by its name alone; mod_authz_svn matches `[repo:/path]` by folder name, so one `authz` and one `htpasswd` serve every location.
 - A repository at `/svn` cannot have the name of a location, and a location cannot be added while a `/svn` repository has its name.
-- A folder whose name is already used by a registered repository in another location is not registered; it is reported as a **name conflict** in system settings and in the sync check.
+- A folder whose name is already used by a registered repository in another location is not registered; it is reported as a **name conflict** in system settings and in the sync check. Apache serves registered repositories only, so such a folder is not reachable until it is renamed and registered (an external Apache does not check this).
 - **Create** a repository in a location by choosing it in the create form. **Move** a repository on its **Settings** page (**Rename / move**); existing working copies need `svn relocate`.
 - **Restore** into a new repository asks for its location; overwriting an existing repository keeps its location.
 - The SVN IP allow list and SVN brute-force blocking apply to every SVN path (everything except `/admin`).

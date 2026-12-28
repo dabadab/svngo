@@ -545,3 +545,66 @@ func TestHTTPLocations(t *testing.T) {
 	}
 	step("위치 삭제, Apache 무중단(graceful) 확인")
 }
+
+// A folder copied into a location under the name of a repository registered
+// elsewhere must not be served with that repository's permissions.
+func TestHTTPNameConflict(t *testing.T) {
+	if os.Getenv("SVNGO_E2E_SKIP_RESTART") != "" {
+		t.Skip("needs docker compose access to the container")
+	}
+	waitHealthy(t, 60*time.Second)
+	svn := newSVN(t)
+	tmp := t.TempDir()
+	stamp := time.Now().Format("150405")
+	loc, repo, user, pw := "cl"+stamp, "cr"+stamp, "dave"+stamp, "Dave-Pass-123"
+	inContainer := func(script string) {
+		t.Helper()
+		cmd := exec.Command("docker", append(append([]string{"compose"}, composeArgs...), "exec", "-T", "svngo", "sh", "-ec", script)...)
+		cmd.Dir = ".."
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("docker compose exec: %v\n%s", err, out)
+		}
+	}
+	admin := newWeb(t)
+	if st := admin.login(adminUser, adminPass); st != http.StatusSeeOther {
+		t.Fatalf("admin login: %d", st)
+	}
+	admin.ok("/admin/system/locations", url.Values{"name": {loc}})
+	admin.ok("/admin/users", url.Values{"username": {user}, "password": {pw}, "password2": {pw}})
+	admin.ok("/admin/repos", url.Values{"name": {repo}, "layout": {"1"}, "subject": {"user:" + user}, "access": {"rw"}})
+	dir := "/data/repos/" + loc + "/" + repo
+	inContainer("svnadmin create " + dir + " && svn mkdir -q -m x file://" + dir + "/private")
+	t.Cleanup(func() {
+		inContainer("rm -rf " + dir)
+		w := newWeb(t)
+		if w.login(adminUser, adminPass) == http.StatusSeeOther {
+			w.post("/admin/repos/"+repo+"/delete", url.Values{"confirm": {repo}})
+			w.post("/admin/system/locations/"+loc+"/delete", nil)
+			w.post("/admin/users/"+user+"/delete", nil)
+		}
+	})
+
+	svn.must(tmp, user, pw, "ls", baseURL+"/svn/"+repo)
+	conflict := "/" + loc + "/" + repo
+	svn.denied(tmp, user, pw, "ls", baseURL+conflict)
+	// same answers as for a repository that does not exist
+	for _, p := range []string{conflict + "/", conflict + "/private/", "//" + loc + "//" + repo + "/", conflict + "/%0a", "/" + loc + "/nosuch/", "/svn/nosuch/"} {
+		for auth, want := range map[bool]int{false: http.StatusUnauthorized, true: http.StatusForbidden} {
+			req, err := http.NewRequest("GET", baseURL+p, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if auth {
+				req.SetBasicAuth(user, pw)
+			}
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != want {
+				t.Errorf("GET %s (login=%v): status %d, want %d", p, auth, resp.StatusCode, want)
+			}
+		}
+	}
+}

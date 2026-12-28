@@ -79,6 +79,7 @@ func (ap *Supervisor) env() []string {
 		"SVNGO_SVN_MAX_BODY=" + strconv.FormatInt(ap.cfg.SvnMaxBody, 10),
 		"SVNGO_SVN_MAX_XML=" + strconv.FormatInt(ap.cfg.SvnMaxXML, 10),
 		"SVNGO_SVN_BLOCK_MAP=" + filepath.Join(ap.cfg.RunDir, blockFile),
+		"SVNGO_SVN_REPO_MAP=" + RepoMapFile(ap.cfg.RunDir),
 		"SVNGO_SVN_ACCESS_CONF=" + AccessFile(ap.cfg.RunDir),
 		"SVNGO_SVN_LOCATIONS_CONF=" + LocationsFile(ap.cfg.RunDir),
 		"SVNGO_REMOTEIP_CONF=" + RemoteIPFile(ap.cfg.RunDir),
