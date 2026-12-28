@@ -204,6 +204,7 @@
   "err.cross_origin": "잘못된 요청 출처입니다 (교차 출처 요청 차단).",
   "err.csrf_invalid": "보안 토큰(CSRF)이 유효하지 않습니다. 페이지를 새로고침한 뒤 다시 시도하세요.",
   "err.current_password": "현재 비밀번호가 올바르지 않습니다",
+  "err.form_too_large": "전송한 양식이 너무 큽니다 (최대 {0}MB)",
   "err.htpasswd_check": "htpasswd 확인 실패",
   "err.htpasswd_left": "htpasswd 에 {0} 항목이 남아 있습니다",
   "err.htpasswd_missing": "htpasswd 에 {0} 항목이 없습니다",

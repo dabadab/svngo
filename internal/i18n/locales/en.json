@@ -204,6 +204,7 @@
   "err.cross_origin": "Invalid request origin (cross-origin request blocked).",
   "err.csrf_invalid": "The security token (CSRF) is invalid. Refresh the page and try again.",
   "err.current_password": "The current password is incorrect",
+  "err.form_too_large": "The submitted form is too large (max {0} MB)",
   "err.htpasswd_check": "Checking htpasswd failed",
   "err.htpasswd_left": "The htpasswd file still contains an entry for {0}",
   "err.htpasswd_missing": "The htpasswd file has no entry for {0}",

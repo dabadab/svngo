@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
@@ -113,19 +114,44 @@ func (a *App) auth(h handler, admin, csrf bool) http.HandlerFunc {
 				a.errorPage(w, r, s, http.StatusForbidden, i18n.M("err.origin_mismatch"))
 				return
 			}
-			if csrf && !validCSRF(r, s) {
-				a.errorPage(w, r, s, http.StatusForbidden, i18n.M("err.csrf_invalid"))
-				return
+			if csrf {
+				// withLang copied the request, so net/http does not see (and
+				// never deletes) temp files of a multipart form parsed here
+				defer func() {
+					if r.MultipartForm != nil {
+						r.MultipartForm.RemoveAll()
+					}
+				}()
+				if !parseForm(w, r) {
+					a.errorPage(w, r, s, http.StatusRequestEntityTooLarge, i18n.M("err.form_too_large", maxFormBytes>>20))
+					return
+				}
+				if !validCSRF(r, s) {
+					a.errorPage(w, r, s, http.StatusForbidden, i18n.M("err.csrf_invalid"))
+					return
+				}
 			}
 		}
 		h(w, r, s)
 	}
 }
 
+// maxFormBytes limits every form after sign-in. Backup uploads are streamed
+// and not parsed as a form.
+const maxFormBytes = 2 << 20
+
+// parseForm parses a size limited form body; false means it is too large.
+// Forms below the limit are kept in memory, never in temp files.
+func parseForm(w http.ResponseWriter, r *http.Request) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+	err := r.ParseMultipartForm(2 * maxFormBytes)
+	var tooLarge *http.MaxBytesError
+	return !errors.As(err, &tooLarge)
+}
+
 func validCSRF(r *http.Request, s *Session) bool {
 	tok := r.Header.Get("X-CSRF-Token")
 	if tok == "" {
-		r.Body = http.MaxBytesReader(nil, r.Body, 2<<20)
 		tok = r.PostFormValue("_csrf")
 	}
 	return tok != "" && subtle.ConstantTimeCompare([]byte(tok), []byte(s.CSRF)) == 1
